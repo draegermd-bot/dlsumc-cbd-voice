@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DLSUMC CBD · Voice Input</title>
+<style>
+:root{font-family:Arial,sans-serif;color:#172536;background:#f3f6f9}*{box-sizing:border-box}body{margin:0;padding:22px}.card{max-width:480px;margin:18px auto;background:#fff;border:1px solid #dce4eb;border-radius:16px;padding:22px;box-shadow:0 10px 28px #10243a12}h1{font-size:20px;margin:0 0 8px;color:#10243a}p{font-size:13px;line-height:1.5;color:#667789}.row{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}button,select{border:1px solid #dce4eb;border-radius:9px;padding:12px;font-size:14px}button{background:#087e83;color:white;font-weight:700;cursor:pointer}button.secondary{background:#edf2f6;color:#10243a}button:disabled{opacity:.5;cursor:not-allowed}select{background:white;flex:1}.status{padding:11px;border-radius:9px;background:#f0f4f7;font-size:13px;line-height:1.5;min-height:44px}.status.error{background:#fff0f0;color:#a33131}.transcript{white-space:pre-wrap;min-height:100px;border:1px solid #dce4eb;border-radius:9px;padding:12px;font-size:14px;line-height:1.5}.small{font-size:11px;color:#8291a0}
+</style></head>
+<body><main class="card">
+<h1>DLSUMC CBD · Voice Input</h1>
+<p>This separate secure page captures speech and sends the transcription text back to your CBD simulator. Audio is not recorded or uploaded by this page.</p>
+<div class="row"><select id="language" aria-label="Speech language"><option value="en-PH">English (Philippines)</option><option value="en-US">English (US)</option><option value="fil-PH">Filipino</option></select></div>
+<div class="row"><button id="start">Start microphone</button><button id="stop" class="secondary" disabled>Stop</button></div>
+<div id="status" class="status" role="status">Click Start microphone and allow microphone access when prompted.</div>
+<p><strong>Live transcription</strong></p><div id="transcript" class="transcript"></div>
+<p class="small">Review the transcription in the main simulator before sending it. Keep this window open while dictating.</p>
+</main>
+<script>
+(()=>{
+ const params=new URLSearchParams(location.search),nonce=params.get('nonce')||'',parentOrigin=params.get('parentOrigin')||'',lang=params.get('lang')||'en-PH';
+ const status=document.getElementById('status'),transcript=document.getElementById('transcript'),start=document.getElementById('start'),stop=document.getElementById('stop'),language=document.getElementById('language');
+ language.value=lang;
+ let recognition=null,finalText='',active=false;
+ function send(kind,payload={}){if(window.opener&&!window.opener.closed&&nonce&&parentOrigin){window.opener.postMessage({type:'CBD_VOICE_BRIDGE',nonce,kind,...payload},parentOrigin);}}
+ function setStatus(msg,error=false){status.textContent=msg;status.className='status'+(error?' error':'');send(error?'error':'status',{message:msg});}
+ function finish(){active=false;start.disabled=false;stop.disabled=true;send('ended');}
+ start.addEventListener('click',()=>{
+   const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+   if(!SR){setStatus('Speech recognition is not supported in this browser. Use Chrome or macOS Dictation.',true);return;}
+   try{
+     recognition=new SR();recognition.lang=language.value;recognition.continuous=true;recognition.interimResults=true;recognition.maxAlternatives=1;finalText='';active=true;start.disabled=true;stop.disabled=false;
+     recognition.onstart=()=>setStatus('Listening. Speak clearly; your words will appear below.');
+     recognition.onresult=e=>{let interim='';for(let i=e.resultIndex;i<e.results.length;i++){const t=e.results[i][0].transcript.trim();if(e.results[i].isFinal)finalText+=(finalText?' ':'')+t;else interim+=(interim?' ':'')+t;}const text=[finalText,interim].filter(Boolean).join(' ').trim();transcript.textContent=text;send('transcript',{text});};
+     recognition.onerror=e=>{const map={'not-allowed':'Microphone permission was denied for this separate voice page. Allow microphone access for this site in Chrome settings.','service-not-allowed':'The browser speech service is blocked or unavailable.','network':'The browser could not reach its speech-recognition service.','audio-capture':'No working microphone was detected.','no-speech':'No speech was detected. Click Start microphone and speak immediately.','aborted':'Speech recognition was stopped.'};setStatus(map[e.error]||('Speech recognition error: '+e.error),true);};
+     recognition.onend=()=>{finish();if(finalText)setStatus('Transcription captured. You may continue or close this window.');};
+     recognition.start();
+   }catch(err){active=false;start.disabled=false;stop.disabled=true;setStatus('Could not start speech recognition: '+(err.message||err),true);}
+ });
+ stop.addEventListener('click',()=>{if(recognition&&active){try{recognition.stop();}catch(e){finish();}}});
+ window.addEventListener('message',e=>{if(e.source!==window.opener||!e.data||e.data.type!=='CBD_VOICE_PARENT_STOP'||e.data.nonce!==nonce)return;if(recognition&&active){try{recognition.stop();}catch(err){finish();}}});
+ if(!window.opener||!nonce||!parentOrigin){setStatus('This page must be opened from the DLSUMC CBD simulator. Close this window and use the simulator voice button.',true);start.disabled=true;}
+})();
+</script></body></html>
